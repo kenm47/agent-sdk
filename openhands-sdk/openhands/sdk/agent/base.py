@@ -129,7 +129,10 @@ class AgentBase(DiscriminatedUnionMixin, ABC):
     )
     maybe_dont_config: dict[str, Any] | None = Field(
         default=None,
-        description="Optional Maybe Don't proxy configuration for runtime security enforcement.",
+        description=(
+            "Optional Maybe Don't proxy configuration for runtime security "
+            "enforcement."
+        ),
         examples=[
             {
                 "enabled": True,

@@ -51,11 +51,17 @@ class MaybeDontConfig(BaseModel):
     auth_token: str = Field(default="", description="JWT/Bearer authentication token")
     fail_mode: str = Field(
         default="closed",
-        description="Behavior on proxy failure: 'open' allows execution, 'closed' blocks it",
+        description=(
+            "Behavior on proxy failure: 'open' allows execution, "
+            "'closed' blocks it"
+        ),
     )
     log_level: str = Field(
         default="all",
-        description="Logging level: 'all' logs all decisions, 'flagged' logs only flags",
+        description=(
+            "Logging level: 'all' logs all decisions, "
+            "'flagged' logs only flags"
+        ),
     )
     timeout: float = Field(
         default=5.0, description="Request timeout in seconds (default: 5s)"
@@ -232,7 +238,8 @@ class MaybeDontClient:
         """
         if self.config.fail_mode == "open":
             logger.warning(
-                f"Maybe Don't proxy failure ({reason}), but fail_mode=open - allowing execution"
+                f"Maybe Don't proxy failure ({reason}), but fail_mode=open - "
+                "allowing execution"
             )
             return MaybeDontResponse(
                 action=MaybeDontAction.ALLOW,
@@ -240,7 +247,8 @@ class MaybeDontClient:
             )
         else:
             logger.warning(
-                f"Maybe Don't proxy failure ({reason}), fail_mode=closed - blocking execution"
+                f"Maybe Don't proxy failure ({reason}), fail_mode=closed - "
+                "blocking execution"
             )
             return MaybeDontResponse(
                 action=MaybeDontAction.DENY,
@@ -260,7 +268,8 @@ class MaybeDontClient:
             SecurityRisk.LOW: MaybeDontSeverity.LOW.value,
             SecurityRisk.MEDIUM: MaybeDontSeverity.MEDIUM.value,
             SecurityRisk.HIGH: MaybeDontSeverity.HIGH.value,
-            SecurityRisk.UNKNOWN: MaybeDontSeverity.MEDIUM.value,  # Conservative default
+            # Conservative default
+            SecurityRisk.UNKNOWN: MaybeDontSeverity.MEDIUM.value,
         }
         return mapping.get(risk, MaybeDontSeverity.MEDIUM.value)
 

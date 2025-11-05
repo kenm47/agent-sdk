@@ -41,7 +41,11 @@ from openhands.sdk.observability.laminar import (
 from openhands.sdk.observability.utils import extract_action_name
 from openhands.sdk.security.confirmation_policy import NeverConfirm
 from openhands.sdk.security.llm_analyzer import LLMSecurityAnalyzer
-from openhands.sdk.security.maybe_dont import MaybeDontAction, MaybeDontClient, MaybeDontConfig
+from openhands.sdk.security.maybe_dont import (
+    MaybeDontAction,
+    MaybeDontClient,
+    MaybeDontConfig,
+)
 from openhands.sdk.tool import (
     Action,
     Observation,
@@ -465,12 +469,16 @@ class Agent(AgentBase):
             # Handle DENY action
             if proxy_response.action == MaybeDontAction.DENY:
                 logger.warning(
-                    f"Maybe Don't proxy DENIED tool execution: {action_event.tool_name} "
-                    f"(reason: {proxy_response.reason})"
+                    f"Maybe Don't proxy DENIED tool execution: "
+                    f"{action_event.tool_name} (reason: {proxy_response.reason})"
                 )
                 # Create error observation for denied action
+                error_msg = (
+                    f"Tool execution denied by security proxy: "
+                    f"{proxy_response.reason or 'No reason provided'}"
+                )
                 observation = Observation(
-                    error=f"Tool execution denied by security proxy: {proxy_response.reason or 'No reason provided'}",
+                    error=error_msg,
                     content="",
                 )
                 obs_event = ObservationEvent(
@@ -485,10 +493,12 @@ class Agent(AgentBase):
             # Handle FLAG action - log but allow execution
             if proxy_response.action == MaybeDontAction.FLAG:
                 logger.warning(
-                    f"Maybe Don't proxy FLAGGED tool execution: {action_event.tool_name} "
-                    f"(severity: {proxy_response.severity}, reason: {proxy_response.reason})"
+                    f"Maybe Don't proxy FLAGGED tool execution: "
+                    f"{action_event.tool_name} (severity: "
+                    f"{proxy_response.severity}, reason: {proxy_response.reason})"
                 )
-                # Could add flagged action to conversation context here for LLM awareness
+                # Could add flagged action to conversation context
+                # here for LLM awareness
 
         # Execute actions!
         if should_enable_observability():
