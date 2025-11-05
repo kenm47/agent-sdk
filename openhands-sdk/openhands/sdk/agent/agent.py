@@ -1,6 +1,6 @@
 import json
 
-from pydantic import ValidationError
+from pydantic import PrivateAttr, ValidationError
 
 import openhands.sdk.security.risk as risk
 from openhands.sdk.agent.base import AgentBase
@@ -41,6 +41,7 @@ from openhands.sdk.observability.laminar import (
 from openhands.sdk.observability.utils import extract_action_name
 from openhands.sdk.security.confirmation_policy import NeverConfirm
 from openhands.sdk.security.llm_analyzer import LLMSecurityAnalyzer
+from openhands.sdk.security.maybe_dont import MaybeDontAction, MaybeDontClient, MaybeDontConfig
 from openhands.sdk.tool import (
     Action,
     Observation,
@@ -70,6 +71,9 @@ class Agent(AgentBase):
         >>> agent = Agent(llm=llm, tools=tools)
     """
 
+    # Private attribute for Maybe Don't client instance
+    _maybe_dont_client: MaybeDontClient | None = PrivateAttr(default=None)
+
     @property
     def _add_security_risk_prediction(self) -> bool:
         return isinstance(self.security_analyzer, LLMSecurityAnalyzer)
@@ -82,6 +86,16 @@ class Agent(AgentBase):
         super().init_state(state, on_event=on_event)
         # TODO(openhands): we should add test to test this init_state will actually
         # modify state in-place
+
+        # Initialize Maybe Don't client if configured
+        if self.maybe_dont_config and self._maybe_dont_client is None:
+            config = MaybeDontConfig.model_validate(self.maybe_dont_config)
+            self._maybe_dont_client = MaybeDontClient(config)
+            if config.enabled:
+                logger.info(
+                    f"Maybe Don't proxy enabled: endpoint={config.endpoint}, "
+                    f"fail_mode={config.fail_mode}"
+                )
 
         # Validate security analyzer configuration once during initialization
         if self._add_security_risk_prediction and isinstance(
@@ -429,6 +443,52 @@ class Agent(AgentBase):
                 f"Tool '{action_event.tool_name}' not found. This should not happen "
                 "as it was checked earlier."
             )
+
+        # Check with Maybe Don't proxy if enabled
+        if self._maybe_dont_client is not None:
+            # Get risk level from action event if available
+            risk_level = action_event.security_risk if action_event.action else None
+
+            # Prepare action data for proxy check
+            action_data = (
+                action_event.action.model_dump() if action_event.action else {}
+            )
+
+            # Check with proxy
+            proxy_response = self._maybe_dont_client.check_tool_execution(
+                tool_name=action_event.tool_name,
+                action=action_data,
+                risk_level=risk_level,
+                context={"tool_call_id": action_event.tool_call_id},
+            )
+
+            # Handle DENY action
+            if proxy_response.action == MaybeDontAction.DENY:
+                logger.warning(
+                    f"Maybe Don't proxy DENIED tool execution: {action_event.tool_name} "
+                    f"(reason: {proxy_response.reason})"
+                )
+                # Create error observation for denied action
+                observation = Observation(
+                    error=f"Tool execution denied by security proxy: {proxy_response.reason or 'No reason provided'}",
+                    content="",
+                )
+                obs_event = ObservationEvent(
+                    observation=observation,
+                    action_id=action_event.id,
+                    tool_name=tool.name,
+                    tool_call_id=action_event.tool_call.id,
+                )
+                on_event(obs_event)
+                return obs_event
+
+            # Handle FLAG action - log but allow execution
+            if proxy_response.action == MaybeDontAction.FLAG:
+                logger.warning(
+                    f"Maybe Don't proxy FLAGGED tool execution: {action_event.tool_name} "
+                    f"(severity: {proxy_response.severity}, reason: {proxy_response.reason})"
+                )
+                # Could add flagged action to conversation context here for LLM awareness
 
         # Execute actions!
         if should_enable_observability():

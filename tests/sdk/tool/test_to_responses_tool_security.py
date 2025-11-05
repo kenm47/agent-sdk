@@ -1,9 +1,11 @@
 from collections.abc import Sequence
 from typing import ClassVar
+from unittest.mock import Mock, patch
 
 from pydantic import Field
 
 from openhands.sdk.tool import Action, Observation, ToolAnnotations, ToolDefinition
+from openhands.sdk.security.maybe_dont import MaybeDontAction, MaybeDontClient, MaybeDontConfig
 
 
 class TRTSAction(Action):
@@ -82,3 +84,87 @@ def test_to_responses_tool_security_gating():
     props3 = params3.get("properties") or {}
     assert isinstance(props3, dict)
     assert "security_risk" not in props3
+
+
+def test_maybe_dont_proxy_deny_scenario():
+    """Test that Maybe Don't proxy can deny tool execution."""
+    from openhands.sdk.security.maybe_dont import MaybeDontResponse, MaybeDontSeverity
+
+    config = MaybeDontConfig(
+        enabled=True,
+        endpoint="https://test.example.com/api",
+        auth_token="test-token",
+    )
+    client = MaybeDontClient(config)
+
+    # Mock a DENY response from proxy
+    mock_response = Mock()
+    mock_response.json.return_value = {
+        "action": "DENY",
+        "severity": "high",
+        "reason": "Tool execution violates security policy",
+    }
+    mock_response.raise_for_status = Mock()
+
+    with patch.object(client.client, "post", return_value=mock_response):
+        response = client.check_tool_execution(
+            tool_name="dangerous_tool", action={"param": "unsafe_value"}
+        )
+
+    assert response.action == MaybeDontAction.DENY
+    assert response.severity == MaybeDontSeverity.HIGH
+    assert "violates security policy" in response.reason
+
+
+def test_maybe_dont_proxy_timeout_deny():
+    """Test that proxy timeouts result in DENY with fail_mode=closed."""
+    import httpx
+
+    config = MaybeDontConfig(
+        enabled=True,
+        endpoint="https://test.example.com/api",
+        auth_token="test-token",
+        fail_mode="closed",
+        timeout=1.0,
+    )
+    client = MaybeDontClient(config)
+
+    with patch.object(
+        client.client, "post", side_effect=httpx.TimeoutException("Request timeout")
+    ):
+        response = client.check_tool_execution(
+            tool_name="test_tool", action={"param": "value"}
+        )
+
+    assert response.action == MaybeDontAction.DENY
+    assert "timeout" in response.reason.lower()
+
+
+def test_maybe_dont_proxy_auth_failure_always_deny():
+    """Test that authentication failures always deny, regardless of fail_mode."""
+    import httpx
+
+    # Even with fail_mode='open', auth failures should DENY
+    config = MaybeDontConfig(
+        enabled=True,
+        endpoint="https://test.example.com/api",
+        auth_token="invalid-token",
+        fail_mode="open",
+    )
+    client = MaybeDontClient(config)
+
+    mock_response = Mock()
+    mock_response.status_code = 401
+    error = httpx.HTTPStatusError(
+        "Unauthorized", request=Mock(), response=mock_response
+    )
+
+    with patch.object(client.client, "post", side_effect=error):
+        response = client.check_tool_execution(
+            tool_name="test_tool", action={"param": "value"}
+        )
+
+    # Should DENY even with fail_mode=open
+    assert response.action == MaybeDontAction.DENY
+    assert "Authentication failed" in response.reason
+

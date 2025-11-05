@@ -127,6 +127,19 @@ class AgentBase(DiscriminatedUnionMixin, ABC):
         description="Optional security analyzer to evaluate action risks.",
         examples=[{"kind": "LLMSecurityAnalyzer"}],
     )
+    maybe_dont_config: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional Maybe Don't proxy configuration for runtime security enforcement.",
+        examples=[
+            {
+                "enabled": True,
+                "endpoint": "https://maybedon.t/api/check",
+                "auth_token": "your_jwt_token",
+                "fail_mode": "closed",
+                "log_level": "all",
+            }
+        ],
+    )
     condenser: CondenserBase | None = Field(
         default=None,
         description="Optional condenser to use for condensing conversation history.",
